@@ -55,7 +55,7 @@ const PERSON_REF = {
 };
 
 const TYPE_FOLDERS = ['blog', 'research', 'assets', 'tutorials'];
-const DEFAULT_OG_IMAGE = 'images/brent-scione.avif';
+const DEFAULT_OG_IMAGE = 'images/brent-scione.jpg';
 
 const HUB_PAGES = [
   {
@@ -117,13 +117,24 @@ function renderMarkdown(mdText) {
   return DOMPurify.sanitize(marked.parse(mdText));
 }
 
+function fallbackImageFor(relPath) {
+  if (!relPath || /^https?:\/\//i.test(relPath)) return relPath;
+  const clean = relPath.replace(/^\/+/, '');
+  if (!/\.avif$/i.test(clean)) return clean;
+  const stem = clean.replace(/\.avif$/i, '');
+  for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+    if (fs.existsSync(path.join(ROOT, stem + ext))) return stem + ext;
+  }
+  return clean;
+}
+
 function absoluteAsset(relPath) {
   if (/^https?:\/\//i.test(relPath)) return relPath;
   return SITE_URL + '/' + relPath.replace(/^\/+/, '');
 }
 
 function ogImageFor(item) {
-  return absoluteAsset(item.featured_image || DEFAULT_OG_IMAGE);
+  return absoluteAsset(fallbackImageFor(item.featured_image || DEFAULT_OG_IMAGE));
 }
 
 function buildHeadExtras(item, canonicalUrl) {
@@ -203,12 +214,26 @@ function buildMetaRow(item) {
 function buildHeroBlock(item) {
   if (!item.featured_image) return '';
   const isAbsolute = /^https?:\/\//i.test(item.featured_image);
-  const src = isAbsolute ? item.featured_image : '../' + item.featured_image;
+  if (isAbsolute) {
+    return (
+      '<div class="container container--narrow">' +
+        '<div class="post-hero-image">' +
+          '<img src="' + RD.escapeAttr(item.featured_image) + '" alt="' + RD.escapeAttr(item.title) + '" decoding="async">' +
+        '</div>' +
+      '</div>'
+    );
+  }
+  const clean = item.featured_image.replace(/^\/+/, '');
+  const fallback = fallbackImageFor(clean);
+  const inner = /\.avif$/i.test(clean) && fallback !== clean
+    ? '<picture>' +
+        '<source srcset="../' + RD.escapeAttr(clean) + '" type="image/avif">' +
+        '<img src="../' + RD.escapeAttr(fallback) + '" alt="' + RD.escapeAttr(item.title) + '" decoding="async">' +
+      '</picture>'
+    : '<img src="../' + RD.escapeAttr(clean) + '" alt="' + RD.escapeAttr(item.title) + '" decoding="async">';
   return (
     '<div class="container container--narrow">' +
-      '<div class="post-hero-image">' +
-        '<img src="' + RD.escapeAttr(src) + '" alt="' + RD.escapeAttr(item.title) + '">' +
-      '</div>' +
+      '<div class="post-hero-image">' + inner + '</div>' +
     '</div>'
   );
 }
@@ -287,24 +312,66 @@ function generate404Page() {
   fs.writeFileSync(path.join(ROOT, '404.html'), html);
 }
 
-function generateSitemap(items) {
+function escapeXml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function generateSitemap(items, orgs) {
   const today = new Date().toISOString().slice(0, 10);
   const staticPaths = [
     '', 'about.html', 'capabilities.html', 'experience.html',
     'work.html', 'connect.html', 'impact.html', 'resources.html', 'blog.html',
     'research.html', 'assets.html', 'tutorials.html'
   ];
+  const logoBase = ORG.LOGO_BASE || 'images/organizations-impacted/';
+  const pageImages = {
+    '': ['images/brent-scione.jpg'],
+    'about.html': ['images/brent-scione.jpg'],
+    'capabilities.html': ['images/brent-chess.jpg'],
+    'experience.html': ['images/market-vantage-studio.jpg'],
+    'work.html': [
+      'images/market-vantage-studio.jpg',
+      'images/screenshots-work/solution-website-design.jpg',
+      'images/screenshots-work/solution-spear-the-air-website-development.jpg',
+      'images/screenshots-work/solution-seo-ad-creatives-figma.jpg',
+      'images/screenshots-work/solution-software-development.jpg',
+      'images/screenshots-work/solution-reputation-management.jpg',
+      'images/screenshots-work/solution-database-driven-in.jpg'
+    ],
+    'impact.html': (orgs || []).map(function (org) { return logoBase + org.file; })
+  };
+
   const entries = staticPaths.map(function (p) {
-    return { loc: SITE_URL + '/' + p, lastmod: today };
+    return {
+      loc: SITE_URL + '/' + p,
+      lastmod: today,
+      images: (pageImages[p] || []).map(absoluteAsset)
+    };
   }).concat(items.map(function (item) {
-    return { loc: SITE_URL + '/' + RD.hrefFor(item), lastmod: item.publish_date || today };
+    return {
+      loc: SITE_URL + '/' + RD.hrefFor(item),
+      lastmod: item.publish_date || today,
+      images: item.featured_image ? [absoluteAsset(fallbackImageFor(item.featured_image))] : []
+    };
   }));
 
   const xml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n' +
+    '        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n' +
     entries.map(function (e) {
-      return '  <url><loc>' + e.loc + '</loc><lastmod>' + e.lastmod + '</lastmod></url>';
+      if (!e.images.length) {
+        return '  <url><loc>' + escapeXml(e.loc) + '</loc><lastmod>' + escapeXml(e.lastmod) + '</lastmod></url>';
+      }
+      const imgs = e.images.map(function (imgUrl) {
+        return '    <image:image><image:loc>' + escapeXml(imgUrl) + '</image:loc></image:image>';
+      }).join('\n');
+      return '  <url>\n    <loc>' + escapeXml(e.loc) + '</loc>\n    <lastmod>' + escapeXml(e.lastmod) + '</lastmod>\n' + imgs + '\n  </url>';
     }).join('\n') + '\n' +
     '</urlset>\n';
 
@@ -581,7 +648,7 @@ function main() {
 
   const generated = items.map(function (item) { return generateResourcePage(item, items); });
   generate404Page();
-  generateSitemap(items);
+  generateSitemap(items, ORG.ORGANIZATIONS_IMPACTED);
   injectHubGrids(items);
   injectHubSchemas(items);
   injectImpactList(ORG.ORGANIZATIONS_IMPACTED);

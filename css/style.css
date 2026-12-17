@@ -589,6 +589,7 @@ section { position: relative; }
    "add an image" frame for a solid one, and let the image cover the box
    at its native crop, centered, without distorting. */
 .hero-visual-frame--photo { border-style: solid; border-color: var(--border-dark-strong); background: var(--surface); }
+.hero-visual-frame--photo picture { display: block; width: 100%; height: 100%; }
 .hero-visual-frame--photo img {
   width: 100%;
   height: 100%;
@@ -816,6 +817,7 @@ section { position: relative; }
   align-items: center;
   justify-content: center;
 }
+.case-study-visual picture { display: block; width: 100%; height: 100%; }
 .case-study-visual img {
   width: 100%;
   height: 100%;
@@ -1114,6 +1116,7 @@ section { position: relative; }
 
 /* ---------- Post template (post.html): optional featured image banner ---------- */
 .post-hero-image { margin: 32px 0 0; }
+.post-hero-image picture { display: block; width: 100%; }
 .post-hero-image img { width: 100%; aspect-ratio: 21 / 9; object-fit: cover; object-position: center; border-radius: var(--radius-lg); display: block; }
 @media (max-width: 640px) { .post-hero-image img { aspect-ratio: 16 / 9; } }
 

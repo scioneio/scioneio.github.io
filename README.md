@@ -54,20 +54,7 @@ same-origin link: external links, `mailto:`/`tel:`, `target="_blank"`,
 browser behavior untouched. If a fetch ever fails, it falls back to a real
 `window.location` navigation rather than leaving the page stuck.
 
-**Why header/footer links are root-absolute (`/resources.html`), not
-relative:** the header and footer are deliberately *never* touched by the
-swap above — that's what keeps the mobile nav, mega-menu, and sticky-header
-state intact across navigations. But that means their links have to be
-correct no matter what depth the current page happens to be at, since
-they're never re-written after the first load. A relative link like
-`../index.html` is only correct while sitting on a one-level-deep page; if
-that same untouched header is still on screen after navigating to a
-root-level page (or vice versa), a relative link resolves to the wrong
-place. Root-absolute links (`/index.html`) sidestep this — they resolve to
-the same real URL regardless of current depth. This does assume the site
-is served from its domain root (true for `scione.io` as a custom domain).
-If this ever moves to a GitHub Pages project URL without a custom domain
-(`username.github.io/reponame/`), these would need a `/reponame` prefix.
+**Relative links & directory portability:** the header and footer are deliberately *never* touched by the swap above, which keeps the mobile nav, mega-menu, and sticky-header state intact across navigations. Rather than hardcoding root-absolute `/...` links, all HTML pages use relative paths (`index.html`, `about.html`, etc., or `../` via `{{REL}}` on generated depth-1 resource pages). When `js/main.js` loads, it auto-detects the deployed folder (`SITE_BASE`) from its own script URL and runs `normalizeChromeLinks()` once so header/footer links stay pinned to the site root even when navigating between depth-0 and depth-1 pages. That lets the exact same build run cleanly at domain root (`https://scione.io/`) or inside any subdirectory (`localhost/scioneio.github.io/`).
 
 ## Why the hub pages changed (v10)
 
@@ -156,6 +143,24 @@ regenerates every page from scratch each time (including cross-links in
 there's never a stale file left over from a rename — old slugs that no
 longer appear in the CSV get cleaned out automatically.
 
+## Images & AVIF fallback convention
+
+This site uses `.avif` as the primary image format for small file sizes and fast loads, but **every `.avif` image must ship with a matching `.jpg` (or `.png`) fallback** in the same folder:
+
+1. **Inline page images (`<picture>`):** Always wrap `.avif` images in `<picture>` with the `.avif` file in `<source type="image/avif">` and the `.jpg` fallback in `<img>`:
+
+   ```html
+   <picture>
+     <source srcset="images/example.avif" type="image/avif">
+     <img src="images/example.jpg" alt="Descriptive alt text" width="1024" height="621" decoding="async">
+   </picture>
+   ```
+
+   Modern browsers fetch the smaller `.avif` file, while any crawler, older client, or tool that skips AVIF falls back cleanly to the `.jpg`.
+2. **Hero images above the fold:** Do **not** wrap above-the-fold hero images in `.reveal` (which starts at `opacity: 0` until JS runs). Always include intrinsic `width`, `height`, and `fetchpriority="high"` on hero `<img>` tags so the browser paints them immediately without layout shift.
+3. **Metadata, schema, and sitemaps:** Always point `og:image`, `twitter:image`, JSON-LD `"image"`, and image sitemap entries to the `.jpg` (or `.png`) fallback rather than `.avif` for universal scraper and search crawler compatibility.
+4. **Generated resource pages & `sitemap.xml`:** If you add a `.avif` `featured_image` in `data/resources.csv` and place a sibling `.jpg`/`.png` file next to it, `build.js` automatically emits a `<picture>` block in the article hero, uses the fallback in `og:image`/`twitter:image`/JSON-LD, and writes `<image:image><image:loc>...</image:loc></image:image>` entries into `sitemap.xml` (alongside the hero photos, `work.html` screenshots, and `impact.html` organization logos).
+
 ## Running the build
 
 One-time setup:
@@ -194,13 +199,14 @@ save. Only files under `blog/`, `research/`, `assets/`, `tutorials/`,
 - **`SITE_URL` in `build.js`** (currently `https://scione.io`) is used for
   the canonical URL, `og:image`, JSON-LD, and `sitemap.xml`. Update that one
   constant if the real domain ends up different.
-- **`og:image` falls back to `images/brent-scione.avif`** when a row has no
-  `featured_image`. AVIF isn't reliably rendered by every link-preview tool
-  (some older unfurlers don't support it) — swapping in a dedicated JPG/PNG
-  social-share image at some point would be a safe, worthwhile upgrade.
-- **`sitemap.xml`** is regenerated on every build and lists every static
-  page plus every generated resource page — worth submitting to Google
-  Search Console once this is live.
+- **`og:image` defaults to `images/brent-scione.jpg`** when a row has no
+  `featured_image`. Keep `og:image`, `twitter:image`, and JSON-LD `"image"`
+  pointing at `.jpg`/`.png` fallbacks rather than `.avif` so social unfurlers
+  and crawlers always render previews reliably.
+- **`sitemap.xml`** is regenerated on every build with Google Image Sitemap
+  `<image:image>` tags covering core pages, case studies, organizations impacted,
+  and resource pages. Submit it in Google Search Console whenever major updates
+  go live.
 - **`404.html`** is also generated by `build.js`, from `content/404.md`, so
   its wording is editable the same way a real post is. It's always
   `noindex` and otherwise a completely ordinary page — no special
@@ -218,23 +224,3 @@ save. Only files under `blog/`, `research/`, `assets/`, `tutorials/`,
   a real file being there already. The router in this version makes
   navigating *between* those real files feel instant; it doesn't (and
   can't) replace generating them.
-
-## Before deploying: two things only Brent can fill in
-
-Everything else in this build is real, deployable content. Two small
-things were deliberately left as placeholders rather than guessed at,
-since getting them wrong on a live site is worse than leaving them
-visibly blank:
-
-- **Exact employment years** on `experience.html`. The timeline is
-  correctly ordered (Market Vantage → Image Lucidity → Build-It-Yourself
-  → Pinnacle Electronics) and every bullet under each role is accurate to
-  what's documented in the source transcripts, but precise start/end
-  years weren't confidently confirmable from that material and are marked
-  with the same `placeholder-note` style the original template used for
-  unknown fields. Search `experience.html` for `Add start year` and
-  `Add end year`.
-- **Real LinkedIn URL.** `connect.html` and the footer's social icon row
-  both still point LinkedIn at `#`. Search for `href="#"` near
-  `aria-label="LinkedIn"` and in the "Connect on LinkedIn" button on the
-  connect page, and swap in the real profile URL.
